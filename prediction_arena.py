@@ -197,6 +197,87 @@ def _close_expired(states):
             states.update_cell(row_no, 7, _now())
 
 
+ANNOUNCEMENT_HTML = """🎯 <b>KMC PREDICTION ARENA</b>
+
+<b>Фінал сезону — час грати не лише за столом!</b>
+
+Цього фіналу кожен із вас зможе випробувати себе не тільки в мафії, а й у прогнозах!
+
+<b>KMC Prediction Arena</b> — це можливість передбачати ключові події фінальних ігор, змагатися в інтуїції та заробляти додаткові MafCoins.
+
+<b>🎮 Як це працює?</b>
+
+У Telegram-боті MafMarket відкривається спеціальний розділ <b>«Прогнози KMC»</b>. Організатор оголошує прогноз, ви заходите в застосунок і обираєте свій варіант.
+
+⏳ На кожен прогноз відводиться обмежений час. Коли приймання відповідей закривається, змінити свій вибір уже не можна.
+
+<b>🔥 На що можна зробити прогноз?</b>
+
+<b>❤️ 1. Команда-переможець</b>
+Хто забере перемогу в грі — Мирні чи Мафія?
+
+<b>🎯 2. Перший убитий гравець</b>
+Хто першим покине гру внаслідок нічного вбивства?
+
+<b>🗳️ 3. Перший вигнаний гравець</b>
+Хто першим залишить гру за результатами голосування?
+
+<b>🧠 4. Найкращий хід</b>
+Які три номери назве перший убитий гравець, коли оголошуватиме своїх підозрюваних? Оберіть три номери — порядок не має значення.
+
+<b>💰 Як заробити MafCoins?</b>
+
+• Вгадав команду-переможця — <b>+50 МК</b>.
+• Вгадав першого вбитого — <b>+50 МК</b>.
+• Вгадав першого вигнаного — <b>+50 МК</b>.
+• У «Найкращому ході»:
+  • 3 збіги — <b>+100 МК</b>;
+  • 2 збіги — <b>+60 МК</b>;
+  • 1 збіг — <b>+20 МК</b>;
+  • 0 збігів — <b>0 МК</b>.
+
+За неправильні прогнози MafCoins <b>не списуються</b>. Тобто ви ризикуєте лише своєю інтуїцією, а не накопиченим балансом!
+
+<b>📲 Де брати участь?</b>
+
+1. Відкрийте Telegram-бот <b>@mafamarketbot</b>.
+2. Перейдіть у <b>«Прогнози KMC»</b>.
+3. Обирайте варіанти та підтверджуйте свої відповіді.
+4. Слідкуйте за результатами й накопичуйте MafCoins.
+
+У загальному чаті з'являтимуться повідомлення про відкриття та закриття прогнозів, тож не пропустіть свій шанс.
+
+<b>🏆 Фінал вирішить усе!</b>
+
+Десять ігор. Десять гравців. Безліч можливих сценаріїв.
+
+Хтось читає гру за столом, хтось відчуває інтуїцією, а хтось бачить те, чого не помічають інші.
+
+<b>Перевір свою інтуїцію. Передбачай події. Заробляй MafCoins.</b>
+
+KMC Prediction Arena — нехай переможе найдалекоглядніший! 🖤""" 
+
+
+def _send_announcement():
+    chat_id = os.getenv("PREDICTIONS_CHAT_ID", "").strip()
+    token = os.getenv("BOT_TOKEN", "").strip()
+    if not chat_id or not token:
+        raise RuntimeError("Не налаштовано PREDICTIONS_CHAT_ID або BOT_TOKEN.")
+    payload = {"chat_id": chat_id, "text": ANNOUNCEMENT_HTML, "parse_mode": "HTML"}
+    app_url = os.getenv("PREDICTIONS_WEBAPP_URL", "").strip()
+    if app_url.startswith("https://"):
+        payload["reply_markup"] = json.dumps({
+            "inline_keyboard": [[{"text": "🎯 Відкрити KMC Prediction Arena", "url": app_url}]]
+        }, ensure_ascii=False)
+    data = urllib.parse.urlencode(payload).encode()
+    req = urllib.request.Request("https://api.telegram.org/bot" + token + "/sendMessage", data=data)
+    with urllib.request.urlopen(req, timeout=15) as response:
+        result = json.loads(response.read().decode("utf-8"))
+    if not result.get("ok"):
+        raise RuntimeError(result.get("description", "Telegram не прийняв повідомлення."))
+    return result.get("result", {}).get("message_id")
+
+
 def _notify(text, include_app_button=False):
     chat_id = os.getenv("PREDICTIONS_CHAT_ID", "").strip()
     token = os.getenv("BOT_TOKEN", "").strip()
@@ -314,6 +395,18 @@ def register_prediction_routes(app):
             return user, None
         except PermissionError as exc:
             return None, (jsonify({"error": str(exc)}), 401)
+
+    @app.post("/api/predictions/admin/announcement")
+    def prediction_announcement():
+        user, error = admin_guard()
+        if error:
+            return error
+        try:
+            message_id = _send_announcement()
+            return jsonify({"ok": True, "message": "Анонс надіслано в мафіозний чат.", "message_id": message_id})
+        except Exception as exc:
+            print("KMC prediction announcement failed:", exc)
+            return jsonify({"error": "Не вдалося надіслати анонс у чат: " + str(exc)}), 503
 
     @app.post("/api/predictions/admin/open")
     def prediction_open():
@@ -438,7 +531,7 @@ _HTML = r'''<!doctype html>
 <div class="stats"><div class="stat"><span class="muted small">Зароблено у фіналі</span><strong id="total">— МК</strong></div><div class="stat"><span class="muted small">Місце в рейтингу</span><strong id="rank">—</strong></div></div>
 <div id="message" class="notice hidden"></div><div id="loading" class="notice">Завантажую арену…</div>
 <section id="participant" class="hidden"><div class="head">🎯 Доступні прогнози</div><div id="predictions" class="grid"></div><div class="head">📜 Мої результати</div><div id="mine" class="card muted">Поки що немає прогнозів.</div><div class="head">🥇 Рейтинг</div><div id="board" class="card"></div></section>
-<section id="admin" class="hidden"><div class="head">🛠 Панель організатора</div><div class="card"><label>Гра<select id="agame" class="form"></select></label><label>Категорія<select id="atype" class="form"><option value="winner">Команда-переможець</option><option value="first_killed">Перший убитий гравець</option><option value="first_exiled">Перший вигнаний гравець</option><option value="best_move">Найкращий хід</option></select></label><label>Тривалість (хв.)<input id="duration" class="form" type="number" min="1" max="60" step="1" value="1"></label><button class="btn" onclick="adminAction('open')">Відкрити прогноз</button><button class="btn secondary" onclick="adminAction('close')">Закрити прогноз</button><div class="head">Правильна відповідь</div><div id="editor"></div><button class="btn" onclick="adminAction('settle')">Підтвердити результат і нарахувати МК</button><div class="head">Стан прогнозів</div><div id="states"></div></div></section>
+<section id="admin" class="hidden"><div class="head">🛠 Панель організатора</div><div class="card"><label>Гра<select id="agame" class="form"></select></label><label>Категорія<select id="atype" class="form"><option value="winner">Команда-переможець</option><option value="first_killed">Перший убитий гравець</option><option value="first_exiled">Перший вигнаний гравець</option><option value="best_move">Найкращий хід</option></select></label><label>Тривалість (хв.)<input id="duration" class="form" type="number" min="1" max="60" step="1" value="1"></label><button class="btn secondary" onclick="sendAnnouncement()">📢 Надіслати анонс предиктів у мафіозний чат</button><button class="btn" onclick="adminAction('open')">Відкрити прогноз</button><button class="btn secondary" onclick="adminAction('close')">Закрити прогноз</button><div class="head">Правильна відповідь</div><div id="editor"></div><button class="btn" onclick="adminAction('settle')">Підтвердити результат і нарахувати МК</button><div class="head">Стан прогнозів</div><div id="states"></div></div></section>
 <div class="footer">MafMarket · За неправильні прогнози MafCoins не списуються.</div></main>
 <script>
 var tg=window.Telegram&&window.Telegram.WebApp;if(tg){tg.ready();tg.expand()}var initData=tg?tg.initData:"";var state=null;var best=new Set();var correct=new Set();var labels={winner:"Команда-переможець",first_killed:"Перший убитий гравець",first_exiled:"Перший вигнаний гравець",best_move:"Найкращий хід"};
@@ -455,6 +548,7 @@ function renderEditor(){var t=el("atype").value,html="",i;correct.clear();if(t==
 function toggleCorrect(n){if(correct.has(n))correct.delete(n);else if(correct.size<3)correct.add(n);document.querySelectorAll("[id^=c]").forEach(function(b){b.classList.toggle("selected",correct.has(Number(b.textContent)))});}
 async function submit(g,t,a){try{await api("/api/predictions/submit",{game:g,type:t,answer:a});msg("✅ Прогноз збережено! Повторна подача в цій категорії заблокована.","success");await refresh()}catch(e){msg(e.message,"error")}}
 async function submitBest(g){if(best.size!==3){msg("Обери три різні номери.","error");return}await submit(g,"best_move",Array.from(best).sort(function(a,b){return a-b}));best.clear()}
+async function sendAnnouncement(){if(!window.confirm("Надіслати повний анонс KMC Prediction Arena в мафіозний чат?"))return;try{var d=await api("/api/predictions/admin/announcement",{});msg(d.message||"Анонс надіслано.","success")}catch(e){msg(e.message,"error")}}
 async function adminAction(action){var g=Number(el("agame").value),t=el("atype").value,b={game:g,type:t};if(action==="open")b.duration_minutes=Number(el("duration").value||1);if(action==="settle"){if(t==="best_move"){if(correct.size!==3){msg("Обери три правильні номери.","error");return}b.correct_answer=Array.from(correct).sort(function(a,b){return a-b})}else b.correct_answer=el("correct").value}try{var d=await api("/api/predictions/admin/"+action,b);msg(d.message||"Готово.","success");correct.clear();await refresh()}catch(e){msg(e.message,"error")}}
 el("atype").addEventListener("change",renderEditor);
 async function refresh(){try{state=await api("/api/predictions/state");el("loading").classList.add("hidden");render()}catch(e){el("loading").textContent=e.message}}
