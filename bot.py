@@ -118,6 +118,9 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
     existing_nick = get_user_nick_from_cache(update.effective_user.id)
     if existing_nick:
         context.user_data["awaiting_nick"] = False
+        if context.args and context.args[0].lower() == "predictions":
+            await open_predictions(update, context)
+            return
         await update.message.reply_text(
             f"Вітаю знову, {existing_nick}! 🖤\nТвій Telegram-акаунт уже прив'язаний.",
             reply_markup=get_menu(is_admin(update))
