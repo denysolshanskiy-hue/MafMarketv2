@@ -266,7 +266,7 @@ def _send_announcement():
     payload = {"chat_id": chat_id, "text": ANNOUNCEMENT_HTML, "parse_mode": "HTML"}
     # A plain URL opens outside Telegram and has no WebApp initData.
     # Route group users through the bot's deep link; the bot then sends a real WebApp button in private chat.
-    bot_link = "https://t.me/mafamarketbot?start=predictions"
+    bot_link = "https://t.me/mafamarketbot?startapp=predictions"
     payload["reply_markup"] = json.dumps({
         "inline_keyboard": [[{"text": "🎯 Відкрити KMC Prediction Arena", "url": bot_link}]]
     }, ensure_ascii=False)
@@ -290,7 +290,7 @@ def _notify(text, include_app_button=False):
         # Group messages cannot launch an authenticated WebApp directly.
         # Send users to the bot; /start predictions opens the WebApp with Telegram initData.
         if include_app_button:
-            bot_link = "https://t.me/mafamarketbot?start=predictions"
+            bot_link = "https://t.me/mafamarketbot?startapp=predictions"
             payload["reply_markup"] = json.dumps({
                 "inline_keyboard": [[{"text": "🎯 Відкрити KMC Prediction Arena", "url": bot_link}]]
             }, ensure_ascii=False)
