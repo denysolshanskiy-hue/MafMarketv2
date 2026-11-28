@@ -264,11 +264,12 @@ def _send_announcement():
     if not chat_id or not token:
         raise RuntimeError("Не налаштовано PREDICTIONS_CHAT_ID або BOT_TOKEN.")
     payload = {"chat_id": chat_id, "text": ANNOUNCEMENT_HTML, "parse_mode": "HTML"}
-    app_url = os.getenv("PREDICTIONS_WEBAPP_URL", "").strip()
-    if app_url.startswith("https://"):
-        payload["reply_markup"] = json.dumps({
-            "inline_keyboard": [[{"text": "🎯 Відкрити KMC Prediction Arena", "url": app_url}]]
-        }, ensure_ascii=False)
+    # A plain URL opens outside Telegram and has no WebApp initData.
+    # Route group users through the bot's deep link; the bot then sends a real WebApp button in private chat.
+    bot_link = "https://t.me/mafamarketbot?start=predictions"
+    payload["reply_markup"] = json.dumps({
+        "inline_keyboard": [[{"text": "🎯 Відкрити KMC Prediction Arena", "url": bot_link}]]
+    }, ensure_ascii=False)
     data = urllib.parse.urlencode(payload).encode()
     req = urllib.request.Request("https://api.telegram.org/bot" + token + "/sendMessage", data=data)
     with urllib.request.urlopen(req, timeout=15) as response:
@@ -286,10 +287,12 @@ def _notify(text, include_app_button=False):
         return
     try:
         payload = {"chat_id": chat_id, "text": text}
-        app_url = os.getenv("PREDICTIONS_WEBAPP_URL", "").strip()
-        if include_app_button and app_url.startswith("https://"):
+        # Group messages cannot launch an authenticated WebApp directly.
+        # Send users to the bot; /start predictions opens the WebApp with Telegram initData.
+        if include_app_button:
+            bot_link = "https://t.me/mafamarketbot?start=predictions"
             payload["reply_markup"] = json.dumps({
-                "inline_keyboard": [[{"text": "🎯 Відкрити KMC Prediction Arena", "url": app_url}]]
+                "inline_keyboard": [[{"text": "🎯 Відкрити KMC Prediction Arena", "url": bot_link}]]
             }, ensure_ascii=False)
         data = urllib.parse.urlencode(payload).encode()
         req = urllib.request.Request("https://api.telegram.org/bot" + token + "/sendMessage", data=data)
